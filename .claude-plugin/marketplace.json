@@ -1,0 +1,14 @@
+{
+  "name": "context-collector-marketplace",
+  "owner": {
+    "name": "mapolin"
+  },
+  "plugins": [
+    {
+      "name": "context-collector",
+      "source": "./",
+      "description": "Collects a local, redacted log of your Claude Code and Codex activity in the background, with a per-folder ignore list."
+    }
+  ],
+  "description": "Background, redacted local logging of Claude Code and Codex activity with a per-folder ignore list."
+}
