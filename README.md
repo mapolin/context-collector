@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.svg" width="96" alt="context-collector icon"></p>
+
 # context-collector
 
 A Claude Code plugin that quietly keeps a **local, redacted log** of what you do in
