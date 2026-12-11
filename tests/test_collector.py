@@ -363,3 +363,37 @@ class InterceptTests(Base):
         self.hook(prompt="/context-collector:clear --force")
         self.hook(prompt="/context-collector:view")
         self.assertEqual(self.events(), [])
+
+
+class ClearSessionTests(Base):
+    def test_clear_session_removes_only_that_session(self):
+        self.hook(session_id="a", prompt="one")
+        self.hook(session_id="b", prompt="two")
+        self.hook(session_id="c", prompt="three")
+        r = self.run_collector(["clear", "--session", "a", "--session", "c", "--force"])
+        self.assertIn("2 session(s)", r.stdout)
+        self.assertEqual([e["session_id"] for e in self.events()], ["b"])
+
+    def test_clear_session_is_dry_run_without_force(self):
+        self.hook(session_id="a", prompt="one")
+        r = self.run_collector(["clear", "--session", "a"])
+        self.assertIn("dry run", r.stdout)
+        self.assertEqual(len(self.events()), 1)
+
+    def test_session_and_empty_only_conflict(self):
+        self.assertNotEqual(self.run_collector(["clear", "--session", "a", "--empty-only"]).returncode, 0)
+
+    def test_clear_session_removes_stale_view_html(self):
+        self.hook(session_id="a", prompt="secret text")
+        out = os.path.join(self.home, "view.html")
+        self.run_collector(["view", "--no-open", "--out", out])
+        self.run_collector(["clear", "--session", "a", "--force"])
+        self.assertFalse(os.path.exists(out))
+
+    def test_viewer_has_copy_delete_buttons(self):
+        self.hook(session_id="a", prompt="x")
+        out = os.path.join(self.tmp.name, "v.html")
+        self.run_collector(["view", "--no-open", "--out", out])
+        page = read(out)
+        self.assertIn("Copy delete command", page)
+        self.assertIn("/context-collector:clear ", page)

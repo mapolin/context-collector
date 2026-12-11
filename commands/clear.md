@@ -1,6 +1,6 @@
 ---
 description: Delete collected context data (all of it, or only empty sessions)
-argument-hint: "[--empty-only] [--force]"
+argument-hint: "[--empty-only|--session ID] [--force]"
 allowed-tools: Bash(python3:*)
 disable-model-invocation: true
 ---

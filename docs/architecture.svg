@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 640" width="1100" height="640" font-family="-apple-system,Helvetica,Arial,sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b6b6b"/></marker>
+    <style>
+      .box{fill:#fff;stroke:#c9c4be;stroke-width:1.5}
+      .acc{fill:#fbeee8;stroke:#D97757;stroke-width:2}
+      .store{fill:#f3f1ee;stroke:#8d867f;stroke-width:1.5}
+      .zone{fill:none;stroke:#D97757;stroke-width:1.5;stroke-dasharray:7 5}
+      .t{font-size:15px;font-weight:600;fill:#1f1f1f}.s{font-size:12.5px;fill:#555}.z{font-size:13px;fill:#D97757;font-weight:600}
+      .l{stroke:#6b6b6b;stroke-width:1.6;fill:none;marker-end:url(#a)}.d{stroke-dasharray:6 4}
+      .lb{font-size:12px;fill:#6b6b6b}
+    </style>
+  </defs>
+  <rect width="1100" height="640" fill="#fff"/>
+  <text x="30" y="40" font-size="22" font-weight="700" fill="#1f1f1f">context-collector architecture</text>
+  <text x="30" y="62" class="s">Everything inside the dashed boundary runs on your machine. No network calls, no model calls.</text>
+  <rect class="zone" x="20" y="80" width="1060" height="540" rx="14"/>
+  <text x="38" y="104" class="z">YOUR MACHINE</text>
+
+  <!-- sources -->
+  <rect class="box" x="40" y="130" width="230" height="86" rx="10"/>
+  <text x="58" y="160" class="t">Claude Code / desktop</text>
+  <text x="58" y="181" class="s">hooks: SessionStart, UserPrompt-</text>
+  <text x="58" y="198" class="s">Submit, PostToolUse, Stop, SessionEnd</text>
+
+  <rect class="box" x="40" y="260" width="230" height="70" rx="10"/>
+  <text x="58" y="290" class="t">Codex CLI (optional)</text>
+  <text x="58" y="311" class="s">notify, chained by codex_install.py</text>
+
+  <rect class="box" x="40" y="380" width="230" height="86" rx="10"/>
+  <text x="58" y="410" class="t">You type a command</text>
+  <text x="58" y="431" class="s">/context-collector:view</text>
+  <text x="58" y="448" class="s">:clear   :exclude</text>
+
+  <!-- collector -->
+  <rect class="acc" x="370" y="130" width="300" height="200" rx="12"/>
+  <text x="390" y="160" class="t">scripts/collector.py</text>
+  <text x="390" y="186" class="s">1. skip ignored folders + excluded sessions</text>
+  <text x="390" y="206" class="s">2. skip our own slash commands</text>
+  <text x="390" y="226" class="s">3. redact secrets, clip long fields</text>
+  <text x="390" y="246" class="s">4. never store tool output</text>
+  <text x="390" y="266" class="s">5. hold SessionStart until the session has</text>
+  <text x="390" y="283" class="s">    content (empty sessions are never logged)</text>
+  <text x="390" y="308" class="s">async, prints nothing, always exits 0</text>
+
+  <rect class="acc" x="370" y="380" width="300" height="86" rx="12"/>
+  <text x="390" y="410" class="t">collector.py --intercept</text>
+  <text x="390" y="431" class="s">UserPromptSubmit hook runs the command as</text>
+  <text x="390" y="448" class="s">a script and blocks the prompt: no model turn</text>
+
+  <!-- storage -->
+  <rect class="store" x="790" y="130" width="270" height="110" rx="10"/>
+  <text x="808" y="160" class="t">~/.claude/context-collector/</text>
+  <text x="808" y="182" class="s">data/events-YYYY-MM-DD.jsonl  (600)</text>
+  <text x="808" y="200" class="s">ignored-folders.txt</text>
+  <text x="808" y="218" class="s">excluded-sessions.txt · state/</text>
+
+  <rect class="acc" x="790" y="300" width="270" height="70" rx="12"/>
+  <text x="808" y="330" class="t">scripts/view.py</text>
+  <text x="808" y="351" class="s">builds one self-contained HTML file</text>
+
+  <rect class="box" x="790" y="420" width="270" height="86" rx="10"/>
+  <text x="808" y="450" class="t">view.html in your browser</text>
+  <text x="808" y="471" class="s">search · filters · export Markdown</text>
+  <text x="808" y="488" class="s">CSP default-src 'none' (no network)</text>
+
+  <!-- arrows -->
+  <path class="l" d="M270 173 H370"/><text x="283" y="165" class="lb">events</text>
+  <path class="l" d="M270 295 H320 V260 H370"/>
+  <path class="l" d="M670 190 H790"/><text x="690" y="182" class="lb">append (JSONL)</text>
+  <path class="l" d="M270 423 H370"/>
+  <path class="l d" d="M670 423 C730 423 730 340 790 340"/><text x="678" y="470" class="lb">view / clear / exclude</text>
+  <path class="l d" d="M925 240 V300"/><text x="935" y="275" class="lb">reads</text>
+  <path class="l" d="M925 370 V420"/><text x="935" y="400" class="lb">opens</text>
+  <path class="l d" d="M520 380 V345 H700 V225 H790"/>
+
+  <!-- footer -->
+  <rect class="box" x="370" y="520" width="690" height="80" rx="10"/>
+  <text x="390" y="548" class="t">Token cost</text>
+  <text x="390" y="570" class="s">Hooks are plain scripts run by Claude Code; they never call a model and print nothing into the</text>
+  <text x="390" y="587" class="s">conversation. Only the three command descriptions are loaded per session (about 70 tokens).</text>
+</svg>

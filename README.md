@@ -19,6 +19,20 @@ Everything stays on your machine. Nothing is sent anywhere.
 3. **Invisible** - async hooks, never blocks or alters a session, always exits 0.
 4. **Zero dependencies** - Python 3.8+ standard library only.
 
+## How it works
+
+![Architecture](docs/architecture.svg)
+
+## Screenshots
+
+The viewer, opened with `/context-collector:view` (screenshots use made-up demo data):
+
+![Session list and detail](docs/ui-overview.png)
+
+Searching, with the tool calls of a session expanded:
+
+![Search and tool calls](docs/ui-search.png)
+
 ## Install
 
 ```text
@@ -108,7 +122,9 @@ blocks all outside requests) and opens it in your browser: sessions grouped by f
 branch, search, filters, and **Copy Markdown / Download .md** for the selected session or
 all matching sessions. The page is written to `~/.claude/context-collector/view.html`
 (mode 600) and contains your logged text, so don't share it. Folders added to the ignore
-list after logging are left out. Without Claude Code:
+list after logging are left out. **Copy delete command** (per session, or for everything
+currently shown) puts a `/context-collector:clear --session ID … --force` command on your
+clipboard; the page itself never deletes anything, you paste and run it. Without Claude Code:
 `python3 scripts/collector.py view [--since 7d] [--out FILE] [--no-open]`.
 
 ## Excluding a session and clearing data
@@ -117,6 +133,7 @@ list after logging are left out. Without Claude Code:
 /context-collector:exclude              # stop logging the current session and remove what it already logged
 /context-collector:clear                # delete ALL collected data (asks to confirm first)
 /context-collector:clear --empty-only   # only strip start/end events of sessions with no content
+/context-collector:clear --session ID   # delete one session (repeat --session for several)
 ```
 
 `exclude` records the session id in `~/.claude/context-collector/excluded-sessions.txt`.

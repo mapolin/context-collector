@@ -9,7 +9,7 @@ Management commands:       collector.py ignore add|remove|list [PATH]
                            collector.py status
                            collector.py prune DAYS
                            collector.py exclude [SESSION_ID]
-                           collector.py clear [--empty-only] [--yes|--force]
+                           collector.py clear [--empty-only | --session ID ...] [--yes|--force]
                            collector.py view [--since 7d|YYYY-MM-DD] [--out FILE] [--no-open]
 
 Appends one redacted JSON line per event to <home>/data/events-YYYY-MM-DD.jsonl
@@ -430,10 +430,21 @@ def _has_content(ev):
 
 def cmd_clear(rest):
     """Delete collected data. Dry run unless --yes. --empty-only keeps real sessions."""
-    unknown = [a for a in rest if a not in ("--empty-only", "--yes", "--force")]
-    if unknown:
-        sys.exit("usage: collector.py clear [--empty-only] [--yes|--force]")
-    empty_only, yes = "--empty-only" in rest, "--yes" in rest or "--force" in rest
+    usage = "usage: collector.py clear [--empty-only | --session ID ...] [--yes|--force]"
+    flags, sessions, i = [], [], 0
+    while i < len(rest):
+        if rest[i] == "--session" and i + 1 < len(rest):
+            sessions.append(rest[i + 1])
+            i += 2
+        elif rest[i] in ("--empty-only", "--yes", "--force"):
+            flags.append(rest[i])
+            i += 1
+        else:
+            sys.exit(usage)
+    if sessions and "--empty-only" in flags:
+        sys.exit(usage)
+    empty_only, yes = "--empty-only" in flags, "--yes" in flags or "--force" in flags
+    wanted = {str(x) for x in sessions}
     files = sorted(glob.glob(os.path.join(data_dir(), "events-*.jsonl")))
     parsed = {}
     for p in files:
@@ -454,12 +465,15 @@ def cmd_clear(rest):
                     keep_sessions.add((ev.get("source"), ev.get("session_id")))
         def drop(ev):
             return isinstance(ev, dict) and (ev.get("source"), ev.get("session_id")) not in keep_sessions
+    elif wanted:
+        def drop(ev):
+            return isinstance(ev, dict) and str(ev.get("session_id")) in wanted
     else:
         def drop(ev):
             return True
     doomed = sum(1 for rows in parsed.values() for _, ev in rows if drop(ev))
     print("%s: %d of %d event(s) in %d file(s) %s" % (
-        "empty sessions" if empty_only else "all data", doomed, total, len(files),
+        "empty sessions" if empty_only else ("%d session(s)" % len(wanted) if wanted else "all data"), doomed, total, len(files),
         "will be deleted" if yes else "would be deleted (dry run, pass --yes to delete)"))
     if not yes:
         return
@@ -473,12 +487,19 @@ def cmd_clear(rest):
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.writelines(kept)
             os.replace(tmp, p)
-    if not empty_only:
-        for extra in glob.glob(os.path.join(home_dir(), "state", "*.json")) + [os.path.join(home_dir(), "view.html")]:
-            try:
-                os.remove(extra)
-            except OSError:
-                pass
+    if wanted:
+        extras = [state_path(x) for x in wanted]
+    elif not empty_only:
+        extras = glob.glob(os.path.join(home_dir(), "state", "*.json"))
+    else:
+        extras = []
+    if not empty_only:   # view.html embeds the deleted text; regenerate it with `view`
+        extras.append(os.path.join(home_dir(), "view.html"))
+    for extra in extras:
+        try:
+            os.remove(extra)
+        except OSError:
+            pass
     print("done")
 
 

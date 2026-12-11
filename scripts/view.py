@@ -30,7 +30,7 @@ main{flex:1;display:flex;min-height:0}#list{width:380px;overflow:auto;border-rig
 .ev{margin:10px 0;padding:8px 12px;border-radius:8px;background:var(--card);white-space:pre-wrap;word-break:break-word}
 .ev.prompt{border-left:3px solid var(--acc)}.ev.reply{border-left:3px solid var(--mut)}.lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 details.tools{margin:8px 0;color:var(--mut)}details.tools div{font-family:ui-monospace,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
-.empty{color:var(--mut);padding:24px}#detail .m{color:var(--mut);font-size:12px}
+.empty{color:var(--mut);padding:24px}#detail .m{color:var(--mut);font-size:12px;margin-bottom:8px}
 </style></head><body>
 <header><h1><span>&#9724;</span> context-collector</h1>
 <input type="search" id="q" placeholder="Search prompts, replies, tools, folders&hellip;">
@@ -38,7 +38,7 @@ details.tools{margin:8px 0;color:var(--mut)}details.tools div{font-family:ui-mon
 <select id="dir"><option value="">all folders</option></select>
 <select id="br"><option value="">all branches</option></select>
 <input type="date" id="from" title="from"><input type="date" id="to" title="to">
-<label class="lbl"><input type="checkbox" id="empty"> show empty sessions</label><button id="copy">Copy Markdown</button><button id="dl">Download .md</button>
+<label class="lbl"><input type="checkbox" id="empty"> show empty sessions</label><button id="copy">Copy Markdown</button><button id="delall" title="Copies a command; nothing is deleted from this page">Copy delete command (shown)</button><button id="dl">Download .md</button>
 <span id="count" class="lbl"></span></header>
 <main><div id="list"></div><div id="detail"><div class="empty">Select a session.</div></div></main>
 <script id="data" type="application/json">__DATA__</script>
@@ -55,6 +55,7 @@ EV.forEach(function(e){var k=(e.source||"?")+":"+(e.session_id||"unknown");
 var all=Object.keys(sessions).map(function(k){var s=sessions[k];
  s.ev.sort(function(a,b){return a.ts<b.ts?-1:a.ts>b.ts?1:0});
  s.start=s.ev[0].ts;s.end=s.ev[s.ev.length-1].ts;
+ s.sid=(s.ev.filter(function(e){return e.session_id})[0]||{}).session_id;
  s.empty=!s.ev.some(function(e){return e.prompt||e.assistant_summary||e.tool});
  s.text=s.ev.map(function(e){return [e.prompt,e.assistant_summary,e.tool,e.tool_input&&JSON.stringify(e.tool_input),e.cwd,e.git_branch].join(" ")}).join(" ").toLowerCase();
  return s}).sort(function(a,b){return a.end<b.end?1:-1});
@@ -74,10 +75,13 @@ function filter(){var q=$("q").value.toLowerCase().trim(),src=$("src").value,dir
   d.appendChild(el("div","m",s.start.replace("T"," ").slice(0,16)+" \u00b7 "+base(s.cwd)+(s.branch?" @ "+s.branch:"")+" \u00b7 "+s.source+" \u00b7 "+s.ev.length+" events"));
   d.onclick=function(){sel=s;show(s);filter()};L.appendChild(d)});
  if(!shown.length)L.appendChild(el("div","empty","No matching sessions."));
- var ne=all.filter(function(s){return s.empty}).length;$("count").textContent=shown.length+" sessions"+($("empty").checked?"":" \u00b7 "+ne+" empty hidden")}
+ var ne=all.filter(function(s){return s.empty}).length;$("count").textContent=shown.length+(shown.length===1?" session":" sessions")+($("empty").checked?"":" \u00b7 "+ne+" empty hidden")}
 function show(s){var D=$("detail");D.textContent="";
  D.appendChild(el("h2",null,base(s.cwd)+(s.branch?" @ "+s.branch:"")));
  D.appendChild(el("div","m",s.cwd+" \u00b7 "+s.start+" \u2192 "+s.end));
+ var del=el("button",null,"Copy delete command");del.title="Copies a command; nothing is deleted from this page";
+ del.onclick=function(){copyText(delCmd([s])||"# this session has no id",del,"Copy delete command")};
+ D.appendChild(del);
  var tools=null;
  s.ev.forEach(function(e){
   if(e.event==="PostToolUse"||e.event==="PostToolUseFailure"){
@@ -89,10 +93,15 @@ function show(s){var D=$("detail");D.textContent="";
 function md(list){return list.map(function(s){var o=["## "+base(s.cwd)+(s.branch?" @ "+s.branch:""),"_"+s.cwd+" \u00b7 "+s.start+"_",""];
  s.ev.forEach(function(e){if(e.prompt)o.push("**Prompt:** "+e.prompt,"");if(e.assistant_summary)o.push("**Reply:** "+e.assistant_summary,"")});return o.join("\n")}).join("\n\n")}
 function target(){return sel&&shown.indexOf(sel)>=0?[sel]:shown}
-$("copy").onclick=function(){var t=md(target()),b=$("copy");
- function ok(){b.textContent="Copied";setTimeout(function(){b.textContent="Copy Markdown"},1200)}
+function copyText(t,b,label){
+ function ok(){b.textContent="Copied";setTimeout(function(){b.textContent=label},1400)}
  function fb(){var a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();try{document.execCommand("copy");ok()}catch(x){}a.remove()}
- if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,fb);else fb()};
+ if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok,fb);else fb()}
+function q1(v){return /^[A-Za-z0-9._-]+$/.test(v)?v:"'"+v.replace(/'/g,"'\\''")+"'"}
+function delCmd(list){var ids=Array.from(new Set(list.map(function(s){return s.sid}).filter(Boolean)));
+ return ids.length?"/context-collector:clear "+ids.map(function(i){return"--session "+q1(i)}).join(" ")+" --force":""}
+$("copy").onclick=function(){copyText(md(target()),$("copy"),"Copy Markdown")};
+$("delall").onclick=function(){var c=delCmd(shown);copyText(c||"# no session ids to delete",$("delall"),"Copy delete command (shown)")};
 $("dl").onclick=function(){var a=document.createElement("a");a.href="data:text/markdown;charset=utf-8,"+encodeURIComponent(md(target()));a.download="context-export.md";a.click()};
 ["q","src","dir","br","from","to","empty"].forEach(function(i){$(i).addEventListener("input",filter)});
 filter();if(shown.length){sel=shown[0];show(sel);filter()}
