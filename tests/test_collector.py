@@ -151,3 +151,163 @@ class CodexTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+class ViewTests(Base):
+    def view(self, *args):
+        out = os.path.join(self.tmp.name, "v.html")
+        r = self.run_collector(["view", "--no-open", "--out", out, *args])
+        return r, out
+
+    def test_view_writes_private_html_with_events(self):
+        self.hook(prompt="find the needle")
+        r, out = self.view()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("1 events, 1 sessions", r.stdout)
+        page = read(out)
+        self.assertIn("find the needle", page)
+        self.assertIn("default-src 'none'", page)
+        self.assertEqual(oct(os.stat(out).st_mode & 0o777), "0o600")
+
+    def test_view_payload_cannot_break_out_of_script(self):
+        self.hook(prompt="</script><script>alert(1)</script> &  ")
+        _, out = self.view()
+        page = read(out)
+        self.assertEqual(page.count("</script>"), 2)  # data block + app block only
+        self.assertNotIn("<script>alert", page)
+
+    def test_view_skips_folders_ignored_after_logging(self):
+        self.hook(prompt="secret work")
+        self.run_collector(["ignore", "add", self.work])
+        r, out = self.view()
+        self.assertIn("0 events", r.stdout)
+        self.assertNotIn("secret work", read(out))
+
+    def test_view_since_filters_old_files(self):
+        d = os.path.join(self.home, "data")
+        os.makedirs(d)
+        with open(os.path.join(d, "events-2020-01-01.jsonl"), "w") as f:
+            f.write(json.dumps({"ts": "2020-01-01T00:00:00+00:00", "source": "claude", "prompt": "ancient"}) + "\n")
+        r, out = self.view("--since", "7d")
+        self.assertIn("0 events", r.stdout)
+
+    def test_view_bad_args_exit_nonzero(self):
+        r = self.run_collector(["view", "--bogus"])
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_view_marks_empty_sessions(self):
+        self.hook(hook_event_name="SessionStart", session_id="e1")
+        self.hook(hook_event_name="SessionEnd", session_id="e1")
+        self.hook(session_id="c1", prompt="real work")
+        _, out = self.view()
+        page = read(out)
+        self.assertIn("s.empty=!s.ev.some", page)
+        self.assertIn('id="empty"', page)
+
+
+class EmptySessionTests(Base):
+    def kinds(self):
+        return [e["event"] for e in self.events()]
+
+    def test_empty_session_is_not_recorded(self):
+        self.hook(hook_event_name="SessionStart", session_id="e1", source="startup")
+        self.hook(hook_event_name="SessionEnd", session_id="e1", reason="other")
+        self.assertEqual(self.events(), [])
+        self.assertEqual(os.listdir(os.path.join(self.home, "state")), [])
+
+    def test_session_with_content_keeps_start_and_end_in_order(self):
+        self.hook(hook_event_name="SessionStart", session_id="c1", model="m")
+        self.assertEqual(self.events(), [])
+        self.hook(session_id="c1", prompt="real work")
+        self.hook(hook_event_name="Stop", session_id="c1", last_assistant_message="done")
+        self.hook(hook_event_name="SessionEnd", session_id="c1", reason="other")
+        self.assertEqual(self.kinds(), ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"])
+        self.assertEqual(self.events()[0]["model"], "m")
+
+    def test_end_without_start_is_dropped(self):
+        self.hook(hook_event_name="SessionEnd", session_id="x", reason="other")
+        self.assertEqual(self.events(), [])
+
+    def test_content_without_start_is_still_logged(self):
+        self.hook(session_id="old", prompt="started before install")
+        self.assertEqual(self.kinds(), ["UserPromptSubmit"])
+
+    def test_ignored_folder_leaves_no_state(self):
+        self.run_collector(["ignore", "add", self.work])
+        self.hook(hook_event_name="SessionStart", session_id="i1")
+        self.assertFalse(os.path.exists(os.path.join(self.home, "state")))
+
+
+class ClearTests(Base):
+    def setup_data(self):
+        self.hook(hook_event_name="SessionStart", session_id="keep")
+        self.hook(session_id="keep", prompt="real")
+        d = os.path.join(self.home, "data")
+        with open(os.path.join(d, "events-2020-01-01.jsonl"), "w") as f:
+            for k in ("SessionStart", "SessionEnd"):
+                f.write(json.dumps({"ts": "2020-01-01T00:00:00+00:00", "source": "claude",
+                                    "event": k, "session_id": "empty"}) + "\n")
+
+    def test_dry_run_deletes_nothing(self):
+        self.setup_data()
+        r = self.run_collector(["clear"])
+        self.assertIn("dry run", r.stdout)
+        self.assertEqual(len(self.events()), 4)
+
+    def test_empty_only_keeps_real_sessions(self):
+        self.setup_data()
+        r = self.run_collector(["clear", "--empty-only", "--yes"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual({e["session_id"] for e in self.events()}, {"keep"})
+        self.assertEqual(len(self.events()), 2)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "data", "events-2020-01-01.jsonl")))
+
+    def test_clear_all(self):
+        self.setup_data()
+        self.run_collector(["clear", "--yes"])
+        self.assertEqual(self.events(), [])
+
+    def test_bad_args_exit_nonzero(self):
+        self.assertNotEqual(self.run_collector(["clear", "--nope"]).returncode, 0)
+
+
+class ExcludeTests(Base):
+    def test_exclude_by_id_removes_history_and_blocks_future(self):
+        self.hook(session_id="a", prompt="one")
+        self.hook(session_id="b", prompt="two")
+        r = self.run_collector(["exclude", "a"])
+        self.assertIn("removed 1", r.stdout)
+        self.hook(session_id="a", prompt="after")
+        self.assertEqual([e["prompt"] for e in self.events()], ["two"])
+        mode = os.stat(os.path.join(self.home, "excluded-sessions.txt")).st_mode & 0o777
+        self.assertEqual(oct(mode), "0o600")
+
+    def test_exclude_without_id_picks_latest_session_in_cwd(self):
+        self.hook(session_id="old", prompt="x")
+        self.hook(session_id="new", prompt="y")
+        r = subprocess.run([sys.executable, COLLECTOR, "exclude"], cwd=self.work, text=True,
+                           capture_output=True, env=self.env)
+        self.assertIn("session new", r.stdout)
+        self.assertEqual([e["session_id"] for e in self.events()], ["old"])
+
+    def test_unsubstituted_placeholder_falls_back(self):
+        self.hook(session_id="only", prompt="x")
+        r = subprocess.run([sys.executable, COLLECTOR, "exclude", "${CLAUDE_SESSION_ID}"], cwd=self.work,
+                           text=True, capture_output=True, env=self.env)
+        self.assertIn("session only", r.stdout)
+
+    def test_exclude_pending_session_drops_state(self):
+        self.hook(hook_event_name="SessionStart", session_id="p")
+        self.run_collector(["exclude", "p"])
+        self.hook(session_id="p", prompt="late")
+        self.assertEqual(self.events(), [])
+
+    def test_no_session_found_exits_nonzero(self):
+        r = subprocess.run([sys.executable, COLLECTOR, "exclude"], cwd=self.work, text=True,
+                           capture_output=True, env=self.env)
+        self.assertNotEqual(r.returncode, 0)

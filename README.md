@@ -46,6 +46,10 @@ One JSON line per event in `~/.claude/context-collector/data/events-YYYY-MM-DD.j
 Claude events: `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`.
 Codex events: one per finished turn (no per-tool detail).
 
+Sessions that are opened and closed without a prompt, reply or tool call are not logged:
+`SessionStart` is held in `~/.claude/context-collector/state/` until the session produces
+something, and `SessionEnd` is only written for sessions that were logged.
+
 ### Redaction
 
 Before anything is written, these are replaced with `[REDACTED…]`: private keys, AWS
@@ -71,6 +75,35 @@ python3 "$C" status
 Or edit `~/.claude/context-collector/ignored-folders.txt` directly (one path per line,
 `#` comments, `~` and `$VARS` expanded, symlinks resolved). The file is re-read on every
 event, so changes apply immediately — even in running sessions.
+
+## Viewing the log
+
+```text
+/context-collector:view                 # everything
+/context-collector:view --since 7d      # last 7 days (or --since 2026-12-01)
+```
+
+Builds a single self-contained HTML page (no network access; the page's content policy
+blocks all outside requests) and opens it in your browser: sessions grouped by folder and
+branch, search, filters, and **Copy Markdown / Download .md** for the selected session or
+all matching sessions. The page is written to `~/.claude/context-collector/view.html`
+(mode 600) and contains your logged text, so don't share it. Folders added to the ignore
+list after logging are left out. Without Claude Code:
+`python3 scripts/collector.py view [--since 7d] [--out FILE] [--no-open]`.
+
+## Excluding a session and clearing data
+
+```text
+/context-collector:exclude              # stop logging the current session and remove what it already logged
+/context-collector:clear                # delete ALL collected data (asks to confirm first)
+/context-collector:clear --empty-only   # only strip start/end events of sessions with no content
+```
+
+`exclude` records the session id in `~/.claude/context-collector/excluded-sessions.txt`.
+If the current session can't be identified it falls back to the most recently active
+session in the current folder; you can also pass an id:
+`python3 scripts/collector.py exclude SESSION_ID`.
+`clear` is a dry run unless `--yes` is passed on the command line.
 
 ## Settings
 

@@ -6,6 +6,9 @@ Codex notify mode:         collector.py --source codex '<json payload>'
 Management commands:       collector.py ignore add|remove|list [PATH]
                            collector.py status
                            collector.py prune DAYS
+                           collector.py exclude [SESSION_ID]
+                           collector.py clear [--empty-only] [--yes]
+                           collector.py view [--since 7d|YYYY-MM-DD] [--out FILE] [--no-open]
 
 Appends one redacted JSON line per event to <home>/data/events-YYYY-MM-DD.jsonl
 and does nothing when the working directory is inside an ignored folder
@@ -40,6 +43,18 @@ def ignore_file():
 
 def data_dir():
     return os.path.join(home_dir(), "data")
+
+
+def excluded_file():
+    return os.path.join(home_dir(), "excluded-sessions.txt")
+
+
+def load_excluded():
+    try:
+        with open(excluded_file()) as f:
+            return {l.strip() for l in f if l.strip()}
+    except OSError:
+        return set()
 
 
 def chain_file():
@@ -175,13 +190,70 @@ def build_codex_event(d):
 
 def write_record(rec):
     now = datetime.datetime.now().astimezone()
-    rec["ts"] = now.isoformat(timespec="seconds")
-    rec.update(git_info(rec.get("cwd")))
+    if "ts" not in rec:
+        rec["ts"] = now.isoformat(timespec="seconds")
+        rec.update(git_info(rec.get("cwd")))
     os.makedirs(data_dir(), mode=0o700, exist_ok=True)
     path = os.path.join(data_dir(), "events-%s.jsonl" % now.strftime("%Y-%m-%d"))
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     with os.fdopen(fd, "a") as f:
         f.write(json.dumps({k: v for k, v in rec.items() if v not in (None, "")}, ensure_ascii=False) + "\n")
+
+
+# Sessions that are opened and closed without a prompt, reply or tool call are not
+# logged: SessionStart is held in <home>/state/<session>.json and only written once the
+# session produces something; SessionEnd is written only for sessions that were.
+
+STATE_MAX_AGE = 7 * 86400
+
+
+def state_path(session_id):
+    safe = re.sub(r"[^A-Za-z0-9_\-]", "_", str(session_id))[:100]
+    return os.path.join(home_dir(), "state", safe + ".json")
+
+
+def drop_stale_state():
+    import time
+    for p in glob.glob(os.path.join(home_dir(), "state", "*.json")):
+        try:
+            if time.time() - os.path.getmtime(p) > STATE_MAX_AGE:
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def record_with_deferral(rec):
+    """Write rec, deferring session start/end until the session has content."""
+    sid, ev = rec.get("session_id"), rec.get("event")
+    if rec.get("source") != "claude" or not sid:
+        return write_record(rec)
+    path = state_path(sid)
+    if ev == "SessionStart":
+        rec["ts"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        rec.update(git_info(rec.get("cwd")))
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"flushed": False, "start": rec}, f)
+        drop_stale_state()
+        return
+    try:
+        with open(path) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = None
+    if ev == "SessionEnd":
+        if state is not None:
+            os.remove(path)
+        if state is not None and state.get("flushed"):
+            write_record(rec)
+        return
+    if state is not None and not state.get("flushed"):
+        write_record(state["start"])
+        state["flushed"] = True
+        with open(path, "w") as f:
+            json.dump(state, f)
+    write_record(rec)
 
 
 def prune(days):
@@ -213,7 +285,9 @@ def collect(args):
         if not is_ignored(cwd):
             rec = build_codex_event(d) if source == "codex" else build_claude_event(d)
             rec["cwd"] = cwd
-            write_record(rec)
+            if rec.get("session_id") and str(rec["session_id"]) in load_excluded():
+                return source, raw
+            record_with_deferral(rec)
             days = os.environ.get("CONTEXT_COLLECTOR_RETENTION_DAYS")
             if days and days.isdigit() and int(days) > 0 and rec.get("event") == "SessionStart":
                 prune(int(days))
@@ -279,12 +353,146 @@ def cmd_status():
     print("codex chain: " + ("yes" if os.path.exists(chain_file()) else "no"))
 
 
+def _current_session():
+    """Most recently active session in the current folder (log or pending start)."""
+    here = _normalize(os.getcwd())
+    best = (None, "")
+    cands = []
+    for p in glob.glob(os.path.join(home_dir(), "state", "*.json")):
+        try:
+            with open(p) as f:
+                cands.append(json.load(f)["start"])
+        except (OSError, ValueError, KeyError):
+            pass
+    for p in sorted(glob.glob(os.path.join(data_dir(), "events-*.jsonl")))[-2:]:
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    cands.append(json.loads(line))
+                except ValueError:
+                    pass
+    for ev in cands:
+        if isinstance(ev, dict) and ev.get("session_id") and ev.get("cwd") \
+                and _normalize(ev["cwd"]) == here and ev.get("ts", "") >= best[1]:
+            best = (str(ev["session_id"]), ev["ts"])
+    return best[0]
+
+
+def cmd_exclude(rest):
+    """Stop logging a session and remove what was already logged for it."""
+    sid = rest[0] if rest else ""
+    if not sid or sid.startswith("$"):   # unset or unsubstituted placeholder
+        sid = _current_session()
+    if not sid:
+        sys.exit("could not tell which session is current; pass its id: collector.py exclude SESSION_ID")
+    os.makedirs(home_dir(), mode=0o700, exist_ok=True)
+    if sid not in load_excluded():
+        fd = os.open(excluded_file(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(sid + "\n")
+    removed = 0
+    for p in glob.glob(os.path.join(data_dir(), "events-*.jsonl")):
+        with open(p, encoding="utf-8") as f:
+            lines = f.readlines()
+        kept = []
+        for line in lines:
+            try:
+                if str(json.loads(line).get("session_id")) == sid:
+                    continue
+            except ValueError:
+                pass
+            kept.append(line)
+        if len(kept) == len(lines):
+            continue
+        removed += len(lines) - len(kept)
+        if not kept:
+            os.remove(p)
+        else:
+            tmp = p + ".tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.writelines(kept)
+            os.replace(tmp, p)
+    try:
+        os.remove(state_path(sid))
+    except OSError:
+        pass
+    print("excluded session %s; removed %d logged event(s); nothing further will be recorded for it" % (sid, removed))
+
+
+def _has_content(ev):
+    return bool(ev.get("prompt") or ev.get("assistant_summary") or ev.get("tool"))
+
+
+def cmd_clear(rest):
+    """Delete collected data. Dry run unless --yes. --empty-only keeps real sessions."""
+    unknown = [a for a in rest if a not in ("--empty-only", "--yes")]
+    if unknown:
+        sys.exit("usage: collector.py clear [--empty-only] [--yes]")
+    empty_only, yes = "--empty-only" in rest, "--yes" in rest
+    files = sorted(glob.glob(os.path.join(data_dir(), "events-*.jsonl")))
+    parsed = {}
+    for p in files:
+        rows = []
+        with open(p, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rows.append((line, json.loads(line)))
+                except ValueError:
+                    rows.append((line, None))
+        parsed[p] = rows
+    total = sum(len(r) for r in parsed.values())
+    if empty_only:
+        keep_sessions = set()
+        for rows in parsed.values():
+            for _, ev in rows:
+                if isinstance(ev, dict) and _has_content(ev):
+                    keep_sessions.add((ev.get("source"), ev.get("session_id")))
+        def drop(ev):
+            return isinstance(ev, dict) and (ev.get("source"), ev.get("session_id")) not in keep_sessions
+    else:
+        def drop(ev):
+            return True
+    doomed = sum(1 for rows in parsed.values() for _, ev in rows if drop(ev))
+    print("%s: %d of %d event(s) in %d file(s) %s" % (
+        "empty sessions" if empty_only else "all data", doomed, total, len(files),
+        "will be deleted" if yes else "would be deleted (dry run, pass --yes to delete)"))
+    if not yes:
+        return
+    for p, rows in parsed.items():
+        kept = [line for line, ev in rows if not drop(ev)]
+        if not kept:
+            os.remove(p)
+        elif len(kept) != len(rows):
+            tmp = p + ".tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.writelines(kept)
+            os.replace(tmp, p)
+    if not empty_only:
+        for extra in glob.glob(os.path.join(home_dir(), "state", "*.json")) + [os.path.join(home_dir(), "view.html")]:
+            try:
+                os.remove(extra)
+            except OSError:
+                pass
+    print("done")
+
+
 def main():
     argv = sys.argv[1:]
     if argv and argv[0] == "ignore":
         return cmd_ignore(argv[1:])
     if argv and argv[0] == "status":
         return cmd_status()
+    if argv and argv[0] == "exclude":
+        return cmd_exclude(argv[1:])
+    if argv and argv[0] == "clear":
+        return cmd_clear(argv[1:])
+    if argv and argv[0] == "view":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import view
+        return view.run(argv[1:], sorted(glob.glob(os.path.join(data_dir(), "events-*.jsonl"))),
+                        home_dir(), is_ignored)
     if argv and argv[0] == "prune":
         print("removed %d file(s)" % prune(int(argv[1])))
         return
