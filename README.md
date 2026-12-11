@@ -103,7 +103,7 @@ list after logging are left out. Without Claude Code:
 If the current session can't be identified it falls back to the most recently active
 session in the current folder; you can also pass an id:
 `python3 scripts/collector.py exclude SESSION_ID`.
-`clear` is a dry run unless `--yes` is passed on the command line.
+`clear` is a dry run unless `--yes` is passed on the command line. `--force` (same as `--yes`) also makes the slash command skip its confirmation question: `/context-collector:clear --force` deletes immediately.
 
 ## Settings
 

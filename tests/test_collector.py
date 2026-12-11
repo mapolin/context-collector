@@ -275,6 +275,12 @@ class ClearTests(Base):
     def test_bad_args_exit_nonzero(self):
         self.assertNotEqual(self.run_collector(["clear", "--nope"]).returncode, 0)
 
+    def test_force_deletes_without_yes(self):
+        self.setup_data()
+        r = self.run_collector(["clear", "--empty-only", "--force"])
+        self.assertIn("will be deleted", r.stdout)
+        self.assertEqual({e["session_id"] for e in self.events()}, {"keep"})
+
 
 class ExcludeTests(Base):
     def test_exclude_by_id_removes_history_and_blocks_future(self):

@@ -7,7 +7,7 @@ Management commands:       collector.py ignore add|remove|list [PATH]
                            collector.py status
                            collector.py prune DAYS
                            collector.py exclude [SESSION_ID]
-                           collector.py clear [--empty-only] [--yes]
+                           collector.py clear [--empty-only] [--yes|--force]
                            collector.py view [--since 7d|YYYY-MM-DD] [--out FILE] [--no-open]
 
 Appends one redacted JSON line per event to <home>/data/events-YYYY-MM-DD.jsonl
@@ -426,10 +426,10 @@ def _has_content(ev):
 
 def cmd_clear(rest):
     """Delete collected data. Dry run unless --yes. --empty-only keeps real sessions."""
-    unknown = [a for a in rest if a not in ("--empty-only", "--yes")]
+    unknown = [a for a in rest if a not in ("--empty-only", "--yes", "--force")]
     if unknown:
-        sys.exit("usage: collector.py clear [--empty-only] [--yes]")
-    empty_only, yes = "--empty-only" in rest, "--yes" in rest
+        sys.exit("usage: collector.py clear [--empty-only] [--yes|--force]")
+    empty_only, yes = "--empty-only" in rest, "--yes" in rest or "--force" in rest
     files = sorted(glob.glob(os.path.join(data_dir(), "events-*.jsonl")))
     parsed = {}
     for p in files:
