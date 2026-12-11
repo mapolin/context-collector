@@ -54,4 +54,5 @@ is intentionally untracked; do not try to push it until the scope is added.
 ## Style
 
 Keep the code small and plain. Add a test with each behavior change. Update `README.md`
-when a command, flag or stored field changes.
+when a command, flag or stored field changes. Contribution rules for humans live in
+`CONTRIBUTING.md`; keep it consistent with this file.
