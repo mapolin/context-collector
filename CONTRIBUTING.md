@@ -37,7 +37,8 @@ export CONTEXT_COLLECTOR_HOME="$(mktemp -d)"
 ## Rules that must not be broken
 
 - **Standard library only, Python 3.8+.**
-- **Hook mode never prints to stdout and always exits 0.** A collector bug must never block
+- **Hook mode never prints to stdout and always exits 0** (the `--intercept` mode prints a
+  block decision only for our own `/context-collector:*` commands). A collector bug must never block
   or alter someone's Claude Code session.
 - **Redact before writing.** Everything stored goes through `clean()` / `redact()`. Tool
   output is never stored. New secret patterns are welcome; add a test for each.
@@ -46,6 +47,12 @@ export CONTEXT_COLLECTOR_HOME="$(mktemp -d)"
 - **The ignore list and excluded sessions always win.**
 - **Destructive commands default to a dry run.**
 - **Nothing leaves the machine.** No telemetry, uploads or network calls.
+- **No token cost.** The plugin must never make the model do work. Don't print from event
+  hooks, don't add commands, skills, agents or MCP servers casually (their descriptions are
+  loaded into every session), and keep descriptions to one short sentence. Run
+  `claude plugin details context-collector@context-collector-marketplace` and state the
+  "Always-on" figure in your pull request; it is currently about 70 tokens and should stay
+  under ~100.
 
 ## Never commit
 

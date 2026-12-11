@@ -5,6 +5,8 @@ allowed-tools: Bash(python3:*)
 disable-model-invocation: true
 ---
 
+Fallback only: the plugin's UserPromptSubmit hook normally runs this command itself, without a model turn.
+
 Deleting is irreversible.
 
 If the arguments below contain `--force`, the user has already confirmed: run the command once as written, with no dry run and no question, and report its one-line output.

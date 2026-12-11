@@ -2,6 +2,8 @@
 """claude-context-collector: background context log for Claude Code and Codex.
 
 Hook mode (Claude Code):   hook JSON on stdin, no arguments.
+Command hook:              collector.py --intercept  (runs /context-collector:* commands
+                           without a model turn; prints JSON only for those prompts)
 Codex notify mode:         collector.py --source codex '<json payload>'
 Management commands:       collector.py ignore add|remove|list [PATH]
                            collector.py status
@@ -282,6 +284,8 @@ def collect(args):
     try:
         d = json.loads(raw)
         cwd = d.get("cwd") or os.getcwd()
+        if source == "claude" and COMMAND_RE.match(d.get("prompt") or ""):
+            return source, raw   # our own slash commands are never logged
         if not is_ignored(cwd):
             rec = build_codex_event(d) if source == "codex" else build_claude_event(d)
             rec["cwd"] = cwd
@@ -478,8 +482,41 @@ def cmd_clear(rest):
     print("done")
 
 
+COMMAND_RE = re.compile(r"^\s*/context-collector:(view|clear|exclude)(?:\s+(.*))?$", re.S)
+
+
+def intercept(raw):
+    """UserPromptSubmit hook: run our slash commands as plain scripts, no model turn.
+
+    Prints a block decision (shown to the user, prompt never reaches the model) only when
+    the prompt is one of our commands; otherwise prints nothing and the prompt goes on.
+    """
+    import shlex
+    try:
+        d = json.loads(raw)
+        m = COMMAND_RE.match(d.get("prompt") or "")
+        if not m:
+            return
+        name, args = m.group(1), shlex.split(m.group(2) or "")
+        if name == "exclude" and not args and d.get("session_id"):
+            args = [str(d["session_id"])]
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), name] + args,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, timeout=60,
+                           cwd=d.get("cwd") or None)
+        out = r.stdout.strip() or "(no output)"
+        if name == "clear" and not ({"--yes", "--force"} & set(args)) and r.returncode == 0:
+            out += "\nNothing was deleted. Re-run with --force to delete: /context-collector:clear " + " ".join(args + ["--force"])
+        reason = "context-collector: " + out
+    except Exception as e:
+        reason = "context-collector: command failed (%s)" % e
+    print(json.dumps({"decision": "block", "reason": reason}))
+
+
 def main():
     argv = sys.argv[1:]
+    if argv and argv[0] == "--intercept":
+        return intercept(sys.stdin.read())
     if argv and argv[0] == "ignore":
         return cmd_ignore(argv[1:])
     if argv and argv[0] == "status":

@@ -4,6 +4,8 @@ allowed-tools: Bash(python3:*)
 disable-model-invocation: true
 ---
 
+Fallback only: the plugin's UserPromptSubmit hook normally runs this command itself, without a model turn.
+
 Run exactly this command, then reply with only its one-line output.
 
 ```bash

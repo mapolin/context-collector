@@ -8,6 +8,17 @@ folders you tell it to ignore.
 
 Everything stays on your machine. Nothing is sent anywhere.
 
+## Goals
+
+1. **Private by default** - local only, redacted before writing, owner-only file permissions,
+   per-folder ignore list.
+2. **No token cost** - collecting never involves the model. Hooks are plain scripts, they
+   print nothing into the conversation, and the management commands run from a hook with
+   no model turn. The only standing cost is the command descriptions, about 70 tokens per
+   session (check with `claude plugin details context-collector@context-collector-marketplace`).
+3. **Invisible** - async hooks, never blocks or alters a session, always exits 0.
+4. **Zero dependencies** - Python 3.8+ standard library only.
+
 ## Install
 
 ```text
@@ -75,6 +86,15 @@ python3 "$C" status
 Or edit `~/.claude/context-collector/ignored-folders.txt` directly (one path per line,
 `#` comments, `~` and `$VARS` expanded, symlinks resolved). The file is re-read on every
 event, so changes apply immediately — even in running sessions.
+
+## Commands run without the model
+
+`/context-collector:view`, `:clear` and `:exclude` are intercepted by a `UserPromptSubmit`
+hook that runs the script directly and shows you the output, so **they use no tokens** and
+never reach the model. Typing them also keeps them out of the log. If the hook ever does
+not fire (for example the plugin was just installed and the session predates it), the
+prompt falls back to a small command file that has Claude run the same script. `clear`
+without `--force` is a dry run that tells you the exact command to delete.
 
 ## Viewing the log
 

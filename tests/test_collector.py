@@ -317,3 +317,49 @@ class ExcludeTests(Base):
         r = subprocess.run([sys.executable, COLLECTOR, "exclude"], cwd=self.work, text=True,
                            capture_output=True, env=self.env)
         self.assertNotEqual(r.returncode, 0)
+
+
+class InterceptTests(Base):
+    def intercept(self, prompt, **kw):
+        payload = dict(hook_event_name="UserPromptSubmit", session_id="s1", cwd=self.work, prompt=prompt)
+        payload.update(kw)
+        return self.run_collector(["--intercept"], stdin=json.dumps(payload))
+
+    def test_ordinary_prompt_passes_through_silently(self):
+        r = self.intercept("hello there")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+
+    def test_other_slash_commands_pass_through(self):
+        self.assertEqual(self.intercept("/compact").stdout, "")
+        self.assertEqual(self.intercept("/context-collector:unknown").stdout, "")
+
+    def test_clear_without_force_is_dry_run_with_hint(self):
+        self.hook(session_id="a", prompt="keep me")
+        out = json.loads(self.intercept("/context-collector:clear").stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("dry run", out["reason"])
+        self.assertIn("--force", out["reason"])
+        self.assertEqual(len(self.events()), 1)
+
+    def test_clear_force_deletes_without_model(self):
+        self.hook(session_id="a", prompt="bye")
+        out = json.loads(self.intercept("/context-collector:clear --force").stdout)
+        self.assertIn("will be deleted", out["reason"])
+        self.assertEqual(self.events(), [])
+
+    def test_exclude_uses_session_id_from_hook(self):
+        self.hook(session_id="mine", prompt="secret")
+        self.hook(session_id="other", prompt="fine")
+        out = json.loads(self.intercept("/context-collector:exclude", session_id="mine").stdout)
+        self.assertIn("excluded session mine", out["reason"])
+        self.assertEqual([e["session_id"] for e in self.events()], ["other"])
+
+    def test_view_runs_and_reports(self):
+        self.hook(session_id="a", prompt="x")
+        out = json.loads(self.intercept("/context-collector:view --no-open --out %s/v.html" % self.tmp.name).stdout)
+        self.assertIn("1 events, 1 sessions", out["reason"])
+
+    def test_commands_are_never_logged(self):
+        self.hook(prompt="/context-collector:clear --force")
+        self.hook(prompt="/context-collector:view")
+        self.assertEqual(self.events(), [])

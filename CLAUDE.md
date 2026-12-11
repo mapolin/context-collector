@@ -9,7 +9,8 @@ leaves the machine. Public repository: https://github.com/mapolin/context-collec
 - `scripts/collector.py` - hook entry point and management CLI (`ignore`, `status`, `prune`, `clear`, `exclude`, `view`)
 - `scripts/view.py` - builds the self-contained HTML viewer
 - `scripts/codex_install.py` - installs/uninstalls the Codex `notify` chain
-- `commands/` - slash commands (`view`, `clear`, `exclude`), namespaced `/context-collector:<name>`
+- `commands/` - slash commands (`view`, `clear`, `exclude`), namespaced `/context-collector:<name>`.
+  They are only a fallback: the `--intercept` hook in `collector.py` runs them with no model turn
 - `hooks/hooks.json` - registers the collector for SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd
 - `.claude-plugin/` - `plugin.json` and `marketplace.json` (one repo is both plugin and marketplace)
 - `tests/test_collector.py` - the whole test suite
@@ -25,10 +26,30 @@ claude --plugin-dir "$PWD"                   # try the plugin from this folder
 After editing, run `/reload-plugins` in a session. Bump `version` in `plugin.json` when
 releasing. Hooks are read at session start, so start a new session to test hook changes.
 
+## Goals
+
+Private by default, **no token cost**, invisible to the session, zero dependencies.
+
+## Token cost (a core requirement)
+
+The plugin must not make Claude spend tokens. Concretely:
+
+- Event hooks never print to stdout/stderr into the conversation and never call a model.
+- Management commands run through the `--intercept` hook (prompt is blocked, output shown to
+  the user), so they cost no model turn. The `commands/*.md` files exist only as a fallback.
+- Always-on cost (command descriptions listed in every session) must stay small: keep the
+  descriptions to one short sentence and add no new commands, skills, agents or MCP servers
+  without a reason. Current budget: about 70 tokens; do not let it exceed ~100.
+- Check it after any change that touches `commands/`, `hooks/` or `plugin.json`:
+  `claude plugin details context-collector@context-collector-marketplace` and report the
+  "Always-on" figure in the pull request.
+
 ## Rules that must not be broken
 
 - **Standard library only, Python 3.8+.** No third-party dependencies.
-- **Hook mode never prints to stdout and always exits 0.** A collector bug must not block or
+- **Hook mode never prints to stdout and always exits 0.** The one exception is `--intercept`,
+  which prints a block decision only for `/context-collector:*` prompts and nothing otherwise.
+  Event hooks: A collector bug must not block or
   alter a user's session. Management commands may print and may exit non-zero on bad usage.
 - **Redact before writing.** Everything stored goes through `clean()`/`redact()`. Tool
   *output* is never stored. Redaction is best-effort; do not claim it is a guarantee.
