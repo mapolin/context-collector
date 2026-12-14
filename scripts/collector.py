@@ -33,6 +33,20 @@ PROMPT_MAX = 4000
 FIELD_MAX = 500
 
 
+
+def uopen(path, mode="r"):
+    """open() with explicit UTF-8: the default code page on Windows is not."""
+    return open(path, mode, encoding="utf-8")
+
+
+def read_stdin():
+    """Hook JSON is UTF-8 on every platform; sys.stdin may not be (Windows)."""
+    try:
+        return sys.stdin.buffer.read().decode("utf-8", "replace")
+    except AttributeError:
+        return sys.stdin.read()
+
+
 def home_dir():
     return os.path.expanduser(
         os.environ.get("CONTEXT_COLLECTOR_HOME") or "~/.claude/context-collector"
@@ -53,7 +67,7 @@ def excluded_file():
 
 def load_excluded():
     try:
-        with open(excluded_file()) as f:
+        with uopen(excluded_file()) as f:
             return {l.strip() for l in f if l.strip()}
     except OSError:
         return set()
@@ -93,16 +107,80 @@ def clean(text, n=FIELD_MAX):
     return clip(redact(text), n)
 
 
+# ------------------------------------------------------- legacy hook cleanup
+
+LEGACY_RE = re.compile(r"(?:^|[/\\\s\"'])context-collector\.py(?:$|[\s\"'])")
+
+
+def settings_file():
+    """Claude's settings.json sits next to the collector's home folder."""
+    return os.path.join(os.path.dirname(home_dir()), "settings.json")
+
+
+def remove_legacy_hooks():
+    """Remove hook entries that run a pre-plugin copy (context-collector.py) from
+    settings.json: they log everything twice and ignore newer rules. Only those
+    entries are touched; a one-time backup is kept. Returns how many were removed."""
+    path = settings_file()
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        data = json.loads(text)
+    except (OSError, ValueError):
+        return 0
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(hooks, dict):
+        return 0
+    removed = 0
+    for event in list(hooks):
+        groups = hooks[event]
+        if not isinstance(groups, list):
+            continue
+        kept_groups = []
+        for g in groups:
+            items = g.get("hooks") if isinstance(g, dict) else None
+            if not isinstance(items, list):
+                kept_groups.append(g)
+                continue
+            keep = [h for h in items
+                    if not (isinstance(h, dict) and LEGACY_RE.search(str(h.get("command", ""))))]
+            removed += len(items) - len(keep)
+            if keep or not items:
+                kept_groups.append(dict(g, hooks=keep) if len(keep) != len(items) else g)
+        if kept_groups:
+            hooks[event] = kept_groups
+        else:
+            del hooks[event]
+    if not removed:
+        return 0
+    if not hooks:
+        del data["hooks"]
+    mode = os.stat(path).st_mode & 0o777
+    backup = path + ".context-collector.bak"
+    if not os.path.exists(backup):
+        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+    return removed
+
+
 # ---------------------------------------------------------------- ignore list
 
 def _normalize(path):
-    return os.path.realpath(os.path.expanduser(os.path.expandvars(path))).rstrip("/") or "/"
+    real = os.path.normcase(os.path.realpath(os.path.expanduser(os.path.expandvars(path))))
+    return real.rstrip("/\\") or real
 
 
 def load_ignored():
     paths = []
     try:
-        with open(ignore_file()) as f:
+        with uopen(ignore_file()) as f:
             for line in f:
                 line = line.split("#", 1)[0].strip()
                 if line:
@@ -117,7 +195,7 @@ def is_ignored(cwd):
         return False
     real = _normalize(cwd)
     for p in load_ignored():
-        if p == "/" or real == p or real.startswith(p + "/"):
+        if p in ("/", os.sep) or real == p or real.startswith(p + os.sep):
             return True
     return False
 
@@ -198,7 +276,7 @@ def write_record(rec):
     os.makedirs(data_dir(), mode=0o700, exist_ok=True)
     path = os.path.join(data_dir(), "events-%s.jsonl" % now.strftime("%Y-%m-%d"))
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    with os.fdopen(fd, "a") as f:
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps({k: v for k, v in rec.items() if v not in (None, "")}, ensure_ascii=False) + "\n")
 
 
@@ -235,12 +313,12 @@ def record_with_deferral(rec):
         rec.update(git_info(rec.get("cwd")))
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"flushed": False, "start": rec}, f)
         drop_stale_state()
         return
     try:
-        with open(path) as f:
+        with uopen(path) as f:
             state = json.load(f)
     except (OSError, ValueError):
         state = None
@@ -253,7 +331,7 @@ def record_with_deferral(rec):
     if state is not None and not state.get("flushed"):
         write_record(state["start"])
         state["flushed"] = True
-        with open(path, "w") as f:
+        with uopen(path, "w") as f:
             json.dump(state, f)
     write_record(rec)
 
@@ -278,12 +356,17 @@ def collect(args):
         i = args.index("--source")
         source = args[i + 1]
         del args[i:i + 2]
-    raw = args[-1] if args else sys.stdin.read()
+    raw = args[-1] if args else read_stdin()
     if os.environ.get("CONTEXT_COLLECTOR_DISABLE"):
         return source, raw
     try:
         d = json.loads(raw)
         cwd = d.get("cwd") or os.getcwd()
+        if source == "claude" and d.get("hook_event_name") == "SessionStart":
+            try:
+                remove_legacy_hooks()
+            except Exception:
+                pass
         if source == "claude" and COMMAND_RE.match(d.get("prompt") or ""):
             return source, raw   # our own slash commands are never logged
         if not is_ignored(cwd):
@@ -303,7 +386,7 @@ def collect(args):
 def chain_codex(raw):
     """Hand the payload to the notifier that was configured before install."""
     try:
-        with open(chain_file()) as f:
+        with uopen(chain_file()) as f:
             argv = json.load(f)
         if argv:
             os.execvp(argv[0], argv + [raw])
@@ -318,7 +401,7 @@ def cmd_ignore(rest):
     os.makedirs(home_dir(), mode=0o700, exist_ok=True)
     lines = []
     try:
-        with open(ignore_file()) as f:
+        with uopen(ignore_file()) as f:
             lines = f.read().splitlines()
     except OSError:
         pass
@@ -337,7 +420,7 @@ def cmd_ignore(rest):
         print("no longer ignoring " + norm)
     else:
         sys.exit("usage: collector.py ignore add|remove|list [PATH]")
-    with open(ignore_file(), "w") as f:
+    with uopen(ignore_file(), "w") as f:
         f.write("\n".join(lines) + "\n")
 
 
@@ -345,7 +428,7 @@ def cmd_status():
     files = sorted(glob.glob(os.path.join(data_dir(), "events-*.jsonl")))
     n = 0
     for p in files:
-        with open(p) as f:
+        with uopen(p) as f:
             n += sum(1 for _ in f)
     print("home:     " + home_dir())
     print("data:     %d file(s), %d event(s)" % (len(files), n))
@@ -364,7 +447,7 @@ def _current_session():
     cands = []
     for p in glob.glob(os.path.join(home_dir(), "state", "*.json")):
         try:
-            with open(p) as f:
+            with uopen(p) as f:
                 cands.append(json.load(f)["start"])
         except (OSError, ValueError, KeyError):
             pass
@@ -392,7 +475,7 @@ def cmd_exclude(rest):
     os.makedirs(home_dir(), mode=0o700, exist_ok=True)
     if sid not in load_excluded():
         fd = os.open(excluded_file(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        with os.fdopen(fd, "a") as f:
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(sid + "\n")
     removed = 0
     for p in glob.glob(os.path.join(data_dir(), "events-*.jsonl")):
@@ -536,10 +619,18 @@ def intercept(raw):
 
 def main():
     argv = sys.argv[1:]
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
     if argv and argv[0] == "--intercept":
-        return intercept(sys.stdin.read())
+        return intercept(read_stdin())
     if argv and argv[0] == "ignore":
         return cmd_ignore(argv[1:])
+    if argv and argv[0] == "migrate":
+        n = remove_legacy_hooks()
+        print("removed %d legacy hook entr%s from %s" % (n, "y" if n == 1 else "ies", settings_file()))
+        return
     if argv and argv[0] == "status":
         return cmd_status()
     if argv and argv[0] == "exclude":

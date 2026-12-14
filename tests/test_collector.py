@@ -196,6 +196,47 @@ class ViewTests(Base):
         r, out = self.view("--since", "7d")
         self.assertIn("0 events", r.stdout)
 
+    def test_view_in_page_delete_is_feature_detected_and_safe(self):
+        self.hook(prompt="x")
+        _, out = self.view()
+        page = read(out)
+        self.assertIn("showDirectoryPicker", page)       # File System Access delete, Chromium only
+        self.assertIn("confirm(", page)                  # always asks first
+        self.assertIn('id="conn" hidden', page)          # hidden unless the browser supports it
+        self.assertNotIn("innerHTML", page)
+        self.assertNotIn("fetch(", page)
+        self.assertIn("default-src 'none'", page)
+
+    def test_view_is_phone_friendly(self):
+        self.hook(prompt="x")
+        _, out = self.view()
+        page = read(out)
+        self.assertIn("viewport-fit=cover", page)
+        self.assertIn("@media (max-width:799px)", page)
+        self.assertIn("env(safe-area-inset-bottom)", page)
+        self.assertIn("100dvh", page)
+        self.assertIn('id="tgl"', page)                  # filters toggle on phones
+        self.assertIn('addEventListener("hashchange"', page)  # back button closes a session
+        self.assertNotIn("innerHTML", page)
+
+    def test_view_has_inline_favicon_without_network(self):
+        self.hook(prompt="x")
+        _, out = self.view()
+        page = read(out)
+        self.assertIn('rel="icon"', page)
+        self.assertIn("img-src data:", page)
+        self.assertIn("default-src 'none'", page)
+        self.assertNotIn("http://", page.replace("http://www.w3.org", ""))
+
+    def test_view_tells_user_where_the_hidden_data_folder_is(self):
+        self.hook(prompt="x")
+        _, out = self.view()
+        page = read(out)
+        self.assertIn("showDirectoryPicker", page)
+        self.assertIn("startIn", page)
+        self.assertNotIn("__HOME__", page)
+        self.assertIn(json.dumps({"abs": self.home, "tilde": self.home})[1:-1].split(",")[0], page)
+
     def test_view_bad_args_exit_nonzero(self):
         r = self.run_collector(["view", "--bogus"])
         self.assertNotEqual(r.returncode, 0)
@@ -363,6 +404,74 @@ class InterceptTests(Base):
         self.hook(prompt="/context-collector:clear --force")
         self.hook(prompt="/context-collector:view")
         self.assertEqual(self.events(), [])
+
+
+class PortabilityTests(Base):
+    def test_hooks_and_commands_go_through_the_launcher(self):
+        hooks = read(os.path.join(os.path.dirname(COLLECTOR), "..", "hooks", "hooks.json"))
+        self.assertIn("run.sh", hooks)
+        self.assertNotIn("python3", hooks)
+
+    def test_launcher_passes_stdin_through_and_handles_unicode(self):
+        launcher = os.path.join(os.path.dirname(COLLECTOR), "run.sh")
+        payload = json.dumps(dict(hook_event_name="UserPromptSubmit", session_id="u1", cwd=self.work, prompt="h\u00e9llo \u2603 \u65e5\u672c"))
+        r = subprocess.run(["sh", launcher], input=payload.encode("utf-8"), capture_output=True, env=self.env)
+        self.assertEqual((r.returncode, r.stdout), (0, b""))
+        self.assertEqual(self.events()[0]["prompt"], "h\u00e9llo \u2603 \u65e5\u672c")
+
+    def test_launcher_without_python_is_a_silent_noop(self):
+        launcher = os.path.join(os.path.dirname(COLLECTOR), "run.sh")
+        env = dict(self.env, PATH="/nonexistent")
+        r = subprocess.run(["/bin/sh", launcher], input=b"{}", capture_output=True, env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
+
+
+class LegacyHookTests(Base):
+    def settings(self):
+        return os.path.join(self.tmp.name, "settings.json")   # next to the fake home
+
+    def write_settings(self):
+        legacy = {"type": "command", "command": "$HOME/.claude/hooks/context-collector.py", "async": True}
+        other = {"type": "command", "command": "$HOME/.claude/hooks/other-tool.sh"}
+        data = {"theme": "dark", "hooks": {
+            "SessionStart": [{"hooks": [other]}, {"hooks": [legacy]}],
+            "Stop": [{"hooks": [legacy, other]}],
+            "SessionEnd": [{"hooks": [legacy]}]}}
+        with open(self.settings(), "w") as f:
+            json.dump(data, f)
+        os.chmod(self.settings(), 0o600)
+
+    def test_session_start_removes_only_legacy_entries(self):
+        self.write_settings()
+        self.hook(hook_event_name="SessionStart")
+        with open(self.settings()) as f:
+            data = json.load(f)
+        self.assertEqual(data["theme"], "dark")
+        self.assertEqual(data["hooks"]["SessionStart"], [{"hooks": [{"type": "command", "command": "$HOME/.claude/hooks/other-tool.sh"}]}])
+        self.assertEqual(len(data["hooks"]["Stop"][0]["hooks"]), 1)
+        self.assertNotIn("SessionEnd", data["hooks"])
+        self.assertNotIn("context-collector.py", json.dumps(data))
+        self.assertTrue(os.path.exists(self.settings() + ".context-collector.bak"))
+        self.assertEqual(oct(os.stat(self.settings()).st_mode & 0o777), "0o600")
+
+    def test_migrate_reports_count_and_is_idempotent(self):
+        self.write_settings()
+        r = self.run_collector(["migrate"])
+        self.assertIn("removed 3 legacy hook entries", r.stdout)
+        self.assertIn("removed 0 legacy hook entries", self.run_collector(["migrate"]).stdout)
+
+    def test_plugin_entries_and_bad_json_are_left_alone(self):
+        plugin = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 \"/p/scripts/collector.py\""}]}]}}
+        with open(self.settings(), "w") as f:
+            json.dump(plugin, f)
+        self.assertIn("removed 0", self.run_collector(["migrate"]).stdout)
+        with open(self.settings()) as f:
+            self.assertEqual(json.load(f), plugin)
+        with open(self.settings(), "w") as f:
+            f.write("{not json")
+        self.assertIn("removed 0", self.run_collector(["migrate"]).stdout)
+        with open(self.settings()) as f:
+            self.assertEqual(f.read(), "{not json")
 
 
 class ClearSessionTests(Base):

@@ -40,7 +40,7 @@ def main():
 
     if not os.path.exists(args.config):
         sys.exit("Codex config not found: %s" % args.config)
-    with open(args.config) as f:
+    with open(args.config, encoding="utf-8") as f:
         text = f.read()
     m = NOTIFY_RE.search(text)
     current = parse_array(m.group(1)) if m else None
@@ -59,11 +59,11 @@ def main():
         backup = args.config + ".bak-context-collector"
         if not os.path.exists(backup):
             shutil.copy2(args.config, backup)
-        with open(chain_path, "w") as f:
+        with open(chain_path, "w", encoding="utf-8") as f:
             json.dump(current or [], f)
         line = "notify = " + json.dumps(ours)
         text = NOTIFY_RE.sub(lambda _: line, text, count=1) if m else line + "\n" + text
-        with open(args.config, "w") as f:
+        with open(args.config, "w", encoding="utf-8") as f:
             f.write(text)
         print("installed. previous notifier %s" % ("kept and chained" if current else "was none"))
         print("backup: " + backup)
@@ -73,7 +73,7 @@ def main():
             return
         previous = []
         try:
-            with open(chain_path) as f:
+            with open(chain_path, encoding="utf-8") as f:
                 previous = json.load(f)
         except OSError:
             pass
@@ -81,7 +81,7 @@ def main():
             text = NOTIFY_RE.sub(lambda _: "notify = " + json.dumps(previous), text, count=1)
         else:
             text = NOTIFY_RE.sub("", text, count=1).lstrip("\n")
-        with open(args.config, "w") as f:
+        with open(args.config, "w", encoding="utf-8") as f:
             f.write(text)
         print("uninstalled; previous notifier restored" if previous else "uninstalled")
 

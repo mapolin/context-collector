@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/collector.py\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"",
             "async": true,
             "timeout": 10
           }
@@ -17,12 +17,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/collector.py\" --intercept",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" --intercept",
             "timeout": 60
           },
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/collector.py\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"",
             "async": true,
             "timeout": 10
           }
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/collector.py\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"",
             "async": true,
             "timeout": 10
           }
@@ -46,7 +46,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/collector.py\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"",
             "async": true,
             "timeout": 10
           }
@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/collector.py\"",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\"",
             "async": true,
             "timeout": 10
           }

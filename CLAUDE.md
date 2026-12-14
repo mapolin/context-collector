@@ -46,7 +46,10 @@ The plugin must not make Claude spend tokens. Concretely:
 
 ## Rules that must not be broken
 
-- **Standard library only, Python 3.8+.** No third-party dependencies.
+- **Standard library only, Python 3.8+.** No third-party dependencies. **Cross-platform** (macOS,
+  Linux, Windows): open text files with explicit UTF-8 (`uopen`), read hook JSON via `read_stdin()`,
+  use `os.sep`/`normcase` for paths, no `fcntl`/POSIX-only calls, and start hooks through
+  `scripts/run.sh` (not a bare `python3`). Keep `*.sh` on LF line endings (`.gitattributes`).
 - **Hook mode never prints to stdout and always exits 0.** The one exception is `--intercept`,
   which prints a block decision only for `/context-collector:*` prompts and nothing otherwise.
   Event hooks: A collector bug must not block or
@@ -56,6 +59,9 @@ The plugin must not make Claude spend tokens. Concretely:
 - **Privacy defaults:** data dir mode `700`, files mode `600` (log files, state, `view.html`,
   `excluded-sessions.txt`). The viewer HTML must stay network-free (CSP `default-src 'none'`)
   and must insert logged text with `textContent`, never `innerHTML`.
+- **The only file outside our folder we edit** is Claude's `settings.json`, and only to remove
+  hook entries running the legacy `context-collector.py` (`remove_legacy_hooks`, on SessionStart and
+  `migrate`). Keep a backup, preserve the file mode, touch nothing else, and never fail the session.
 - **Ignore list and excluded sessions win.** Never log, stash state for, or display events
   from ignored folders or excluded sessions.
 - **Destructive commands default to a dry run.** `clear` deletes only with `--yes`/`--force`.

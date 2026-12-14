@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon.svg" width="96" alt="context-collector icon"></p>
+<p align="center"><img src="assets/icon.svg" width="96" alt="EUnfold icon"><br><strong>EUnfold</strong></p>
 
 # context-collector
 
@@ -32,6 +32,10 @@ The viewer, opened with `/context-collector:view` (screenshots use made-up demo 
 Searching, with the tool calls of a session expanded:
 
 ![Search and tool calls](docs/ui-search.png)
+
+On a phone (the saved page opens as a list, then a full-screen session with a Back button):
+
+![Phone layout](docs/ui-mobile.png)
 
 ## Install
 
@@ -117,15 +121,55 @@ without `--force` is a dry run that tells you the exact command to delete.
 /context-collector:view --since 7d      # last 7 days (or --since 2026-12-01)
 ```
 
-Builds a single self-contained HTML page (no network access; the page's content policy
-blocks all outside requests) and opens it in your browser: sessions grouped by folder and
-branch, search, filters, and **Copy Markdown / Download .md** for the selected session or
-all matching sessions. The page is written to `~/.claude/context-collector/view.html`
-(mode 600) and contains your logged text, so don't share it. Folders added to the ignore
-list after logging are left out. **Copy delete command** (per session, or for everything
-currently shown) puts a `/context-collector:clear --session ID … --force` command on your
-clipboard; the page itself never deletes anything, you paste and run it. Without Claude Code:
+Builds a single self-contained HTML page and opens it in your browser. The page makes no
+network requests (its content policy blocks them), is written to
+`~/.claude/context-collector/view.html` (mode 600) and contains your logged text, so don't
+share it. Folders added to the ignore list after logging are left out. Without Claude Code:
 `python3 scripts/collector.py view [--since 7d] [--out FILE] [--no-open]`.
+
+- **Browse and search:** sessions grouped by folder and branch, free-text search, filters for
+  source, folder, branch and dates, and empty sessions hidden by default.
+- **Export:** **Copy Markdown** or **Download .md** for the selected session or everything shown.
+- **Phones and small windows:** a single-column layout with a Back button, a **Filters** toggle,
+  large touch targets and safe-area support, so the saved page is comfortable to read on a phone.
+- **Deleting sessions:** **Copy delete command** puts a
+  `/context-collector:clear --session ID … --force` command on your clipboard for you to run.
+  In Chromium browsers (Chrome, Edge, Brave) the page can also delete directly, see below.
+
+### Deleting from the page
+
+Browsers can't let a page touch your files without your say-so, so this is opt-in:
+
+1. Click **Enable delete…**. The page shows the data folder, `~/.claude/context-collector`,
+   and copies its path (browsers can't open a hidden folder like `~/.claude` by default:
+   on macOS press ⌘⇧G in the dialog and paste; on Windows paste into the address bar).
+2. Pick the folder and allow edits when the browser asks.
+3. Use **Delete session** or **Delete shown**. It asks for confirmation, rewrites the day
+   files without those sessions and removes their state files and `view.html`.
+
+The folder choice is remembered in the browser (IndexedDB). After a reload the first click or
+keypress asks the browser to allow edits again (browsers never allow asking without a user
+action), or click **Re-enable delete**. Firefox and Safari don't support this and keep the
+copy buttons. Rewritten day files may lose their `600` mode (the folder stays `700`);
+`clear` keeps it.
+
+## Platforms
+
+macOS, Linux and Windows. You need Python 3.8+ on your PATH as `python3`, `python` or `py`
+(the hooks start through `scripts/run.sh`, which tries them in that order), and on Windows
+Git for Windows, which Claude Code already requires. If no Python is found the hooks do
+nothing and never break a session. Windows is untested by the author: please report problems
+(without pasting log contents). In the viewer's folder dialog, on Windows paste the full path
+into the address bar (the page copies it); on macOS press ⌘⇧G first.
+
+## Upgrading from the standalone hook
+
+If you used an earlier standalone `context-collector.py` registered in `~/.claude/settings.json`,
+it would log every event twice and ignore newer rules (excluded sessions, our own commands).
+On each Claude session start the plugin removes those entries (only hooks whose command is
+`context-collector.py`; everything else is untouched) and keeps a one-time backup at
+`settings.json.context-collector.bak`. To do it by hand: `python3 scripts/collector.py migrate`.
+The old script file itself is left in place.
 
 ## Excluding a session and clearing data
 

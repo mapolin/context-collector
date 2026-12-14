@@ -36,7 +36,8 @@ export CONTEXT_COLLECTOR_HOME="$(mktemp -d)"
 
 ## Rules that must not be broken
 
-- **Standard library only, Python 3.8+.**
+- **Standard library only, Python 3.8+, and it must work on macOS, Linux and Windows** (explicit UTF-8,
+  `os.sep` for paths, hooks start via `scripts/run.sh`).
 - **Hook mode never prints to stdout and always exits 0** (the `--intercept` mode prints a
   block decision only for our own `/context-collector:*` commands). A collector bug must never block
   or alter someone's Claude Code session.

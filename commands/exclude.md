@@ -1,6 +1,6 @@
 ---
 description: Stop logging the current session and remove what was already logged for it
-allowed-tools: Bash(python3:*)
+allowed-tools: Bash(sh:*)
 disable-model-invocation: true
 ---
 
@@ -9,5 +9,5 @@ Fallback only: the plugin's UserPromptSubmit hook normally runs this command its
 Run exactly this command, then reply with only its one-line output.
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/collector.py" exclude "${CLAUDE_SESSION_ID}"
+sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" exclude "${CLAUDE_SESSION_ID}"
 ```

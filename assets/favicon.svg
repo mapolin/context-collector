@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="EUnfold logo">
+  <rect width="256" height="256" rx="56" fill="#D97757"/>
+  <path fill="#FFF8F2" stroke="#FFF8F2" stroke-width="6" stroke-linejoin="round" d="M64 60H174L200 86V90H104V112H180V144H104V166H200V196H64Z"/>
+  <path d="M174 60V86H200Z" fill="#B85C3F" stroke="#B85C3F" stroke-width="4" stroke-linejoin="round"/>
+</svg>
