@@ -15,7 +15,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>context-collector</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJFVW5mb2xkIGxvZ28iPgogIDxyZWN0IHdpZHRoPSIyNTYiIGhlaWdodD0iMjU2IiByeD0iNTYiIGZpbGw9IiNEOTc3NTciLz4KICA8cGF0aCBmaWxsPSIjRkZGOEYyIiBzdHJva2U9IiNGRkY4RjIiIHN0cm9rZS13aWR0aD0iNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTY0IDYwSDE3NEwyMDAgODZWOTBIMTA0VjExMkgxODBWMTQ0SDEwNFYxNjZIMjAwVjE5Nkg2NFoiLz4KICA8cGF0aCBkPSJNMTc0IDYwVjg2SDIwMFoiIGZpbGw9IiNCODVDM0YiIHN0cm9rZT0iI0I4NUMzRiIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+Cjwvc3ZnPgo=">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2IiB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJjb250ZXh0LWNvbGxlY3RvciBwdXp6bGUgaWNvbiI+CiAgPHJlY3Qgd2lkdGg9IjI1NiIgaGVpZ2h0PSIyNTYiIHJ4PSI1NiIgZmlsbD0iI0Q5Nzc1NyIvPgogIDxwYXRoIGZpbGw9IiNGRkY4RjIiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0xMiAxMikiIGQ9Ik02OCA2OEgxMDRhMjQgMjQgMCAxIDEgNDggMEgxODhWMTA0YTI0IDI0IDAgMSAxIDAgNDhWMTg4SDE1MmEyNCAyNCAwIDEgMC00OCAwSDY4VjE1MmEyNCAyNCAwIDEgMCAwLTQ4WiIvPgo8L3N2Zz4K">
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1f1f1f;--mut:#6b6b6b;--line:#e2e2e2;--acc:#D97757;--card:#f7f5f3}
 @media(prefers-color-scheme:dark){:root{--bg:#1c1b1a;--fg:#ece9e6;--mut:#9a948e;--line:#34312f;--card:#262422}}

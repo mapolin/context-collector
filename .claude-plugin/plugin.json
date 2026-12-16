@@ -1,6 +1,6 @@
 {
   "name": "context-collector",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Collects a local, redacted log of your Claude Code and Codex activity in the background, with a per-folder ignore list.",
   "license": "MIT",
   "keywords": [

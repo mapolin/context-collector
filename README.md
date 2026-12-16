@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon.svg" width="96" alt="EUnfold icon"><br><strong>EUnfold</strong></p>
+<p align="center"><img src="assets/icon.svg" width="96" alt="context-collector icon"></p>
 
 # context-collector
 
